@@ -1,0 +1,6 @@
+{
+  "name": "My AI",
+  "description": "Multi-model Android AI assistant integrating the Google Gemini model family via Firebase AI Logic alongside an offline ONNX model.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
