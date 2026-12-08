@@ -20,7 +20,7 @@ android {
     versionName = System.getenv("APP_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.0.0"
 
     // Default official GitHub Releases repository (configurable in Settings; no tokens embedded).
-    val githubRepo = System.getenv("GITHUB_RELEASES_REPO")?.takeIf { it.isNotBlank() } ?: ""
+    val githubRepo = System.getenv("GITHUB_RELEASES_REPO")?.takeIf { it.isNotBlank() } ?: "nafizurrahman370-gif/My-AI"
     val trustedCertSha256 = System.getenv("TRUSTED_CERT_SHA256")?.takeIf { it.isNotBlank() } ?: ""
     buildConfigField("String", "DEFAULT_GITHUB_REPO", "\"$githubRepo\"")
     buildConfigField("String", "TRUSTED_SIGNING_CERT_SHA256", "\"$trustedCertSha256\"")
