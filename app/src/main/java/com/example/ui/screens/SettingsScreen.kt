@@ -54,6 +54,10 @@ import com.example.model.AiModelInfo
 import com.example.model.OnnxEngineStatus
 import com.example.model.ThemePreference
 import com.example.model.UserPreferences
+import com.example.ui.components.UpdateSettingsCard
+import com.example.update.AppReleaseInfo
+import com.example.update.InstalledAppVersion
+import com.example.update.UpdateUiState
 import java.util.Locale
 
 @Composable
@@ -63,6 +67,10 @@ fun SettingsScreen(
     onnxStatus: OnnxEngineStatus,
     appCheckDiagnostic: AppCheckDiagnostic,
     backendTestStatus: String?,
+    installedVersion: InstalledAppVersion,
+    updateUiState: UpdateUiState,
+    releaseHistory: List<AppReleaseInfo>,
+    isLoadingReleaseHistory: Boolean,
     onSetTheme: (ThemePreference) -> Unit,
     onSetOfflineOnly: (Boolean) -> Unit,
     onOpenModelsCatalog: () -> Unit,
@@ -70,6 +78,12 @@ fun SettingsScreen(
     onResetOnnxModel: () -> Unit,
     onSaveBackendConfig: (String, String, String) -> Unit,
     onTestBackend: (String, String, String) -> Unit,
+    onToggleAutoUpdate: (Boolean) -> Unit,
+    onSaveUpdateRepoConfig: (String, String) -> Unit,
+    onCheckUpdatesNow: () -> Unit,
+    onLoadReleaseHistory: () -> Unit,
+    onDownloadRelease: (AppReleaseInfo) -> Unit,
+    onCopyNotice: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var backendUrl by remember(preferences.customBackendUrl) {
@@ -398,6 +412,23 @@ fun SettingsScreen(
                         }
                     }
                 }
+            }
+
+            // 5. Automatic App Updates (GitHub Releases)
+            item {
+                UpdateSettingsCard(
+                    preferences = preferences,
+                    installedVersion = installedVersion,
+                    updateUiState = updateUiState,
+                    releaseHistory = releaseHistory,
+                    isLoadingHistory = isLoadingReleaseHistory,
+                    onToggleAutoUpdate = onToggleAutoUpdate,
+                    onSaveRepoConfig = onSaveUpdateRepoConfig,
+                    onCheckNow = onCheckUpdatesNow,
+                    onLoadHistory = onLoadReleaseHistory,
+                    onDownloadRelease = onDownloadRelease,
+                    onCopyNotice = onCopyNotice
+                )
             }
 
             item { Spacer(modifier = Modifier.height(16.dp)) }

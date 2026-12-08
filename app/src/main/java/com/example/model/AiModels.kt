@@ -149,7 +149,13 @@ data class UserPreferences(
     val customOnnxPath: String = "",
     val customOnnxName: String = "",
     val lastModelSyncAt: Long = 0L,
-    val lastModelSyncSource: String = "Verified Gemini Catalog"
+    val lastModelSyncSource: String = "Verified Gemini Catalog",
+    val autoUpdateEnabled: Boolean = true,
+    val githubReleasesRepo: String = "",
+    val trustedSigningCertSha256: String = "",
+    val remindLaterUntilMs: Long = 0L,
+    val remindLaterVersionTag: String = "",
+    val lastUpdateCheckAt: Long = 0L
 )
 
 const val DEFAULT_GEMINI_MODEL_ID = "gemini-4-hydrogen"

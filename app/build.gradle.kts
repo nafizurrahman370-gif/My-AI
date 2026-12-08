@@ -16,8 +16,14 @@ android {
     applicationId = "com.aistudio.myai.qvrxkm"
     minSdk = 24
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0"
+    versionCode = System.getenv("APP_VERSION_CODE")?.toIntOrNull() ?: 1
+    versionName = System.getenv("APP_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.0.0"
+
+    // Default official GitHub Releases repository (configurable in Settings; no tokens embedded).
+    val githubRepo = System.getenv("GITHUB_RELEASES_REPO")?.takeIf { it.isNotBlank() } ?: ""
+    val trustedCertSha256 = System.getenv("TRUSTED_CERT_SHA256")?.takeIf { it.isNotBlank() } ?: ""
+    buildConfigField("String", "DEFAULT_GITHUB_REPO", "\"$githubRepo\"")
+    buildConfigField("String", "TRUSTED_SIGNING_CERT_SHA256", "\"$trustedCertSha256\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -125,6 +131,7 @@ dependencies {
   // implementation(libs.moshi.kotlin)
   implementation(libs.okhttp)
   implementation(libs.onnxruntime.android)
+  implementation(libs.androidx.work.runtime.ktx)
   // implementation(libs.play.services.location)
   // implementation(libs.retrofit)
   testImplementation(libs.androidx.compose.ui.test.junit4)

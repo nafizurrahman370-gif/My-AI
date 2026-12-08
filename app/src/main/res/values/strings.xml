@@ -32,4 +32,12 @@
     <string name="usage_reset_button">Reset Usage Metrics</string>
     <string name="welcome_title">My AI Studio</string>
     <string name="welcome_subtitle">Switch effortlessly between Google Gemini models and your private My AI Offline ONNX engine without losing context.</string>
+    <string name="update_available_title">Update Available</string>
+    <string name="update_now_button">Update Now</string>
+    <string name="remind_later_button">Remind Me Later</string>
+    <string name="install_update_button">Install Update</string>
+    <string name="check_updates_now">Check for Updates</string>
+    <string name="updates_section_title">App Updates (GitHub Releases)</string>
+    <string name="update_channel_name">App Updates</string>
+    <string name="update_channel_description">Notifications when a verified new version of My AI is available on GitHub Releases.</string>
 </resources>

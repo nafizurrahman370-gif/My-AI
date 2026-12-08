@@ -27,6 +27,11 @@ import com.example.model.OnnxEngineStatus
 import com.example.model.ThemePreference
 import com.example.model.UsageOverview
 import com.example.model.UserPreferences
+import com.example.update.AppReleaseInfo
+import com.example.update.AppUpdateManager
+import com.example.update.GitHubReleasesClient
+import com.example.update.InstalledAppVersion
+import com.example.update.UpdateUiState
 import com.google.firebase.ai.type.QuotaExceededException
 import com.google.firebase.ai.type.ServerException
 import kotlinx.coroutines.CancellationException
@@ -72,13 +77,18 @@ class MyAiViewModel(application: Application) : AndroidViewModel(application) {
 
     private val networkMonitor = NetworkMonitor(application)
     private val onnxEngine = OnnxOfflineEngine(application)
+    private val preferencesRepository = UserPreferencesRepository(application)
     private val repository = ChatRepository(
         context = application,
         database = AppDatabase.getInstance(application),
-        preferencesRepository = UserPreferencesRepository(application),
+        preferencesRepository = preferencesRepository,
         discoveryService = ModelDiscoveryService(),
         geminiEngine = GeminiAiEngine(application),
         onnxEngine = onnxEngine
+    )
+    private val updateManager = AppUpdateManager(
+        context = application,
+        preferencesRepository = preferencesRepository
     )
 
     val preferences: StateFlow<UserPreferences> = repository.preferencesFlow.stateIn(
@@ -149,7 +159,19 @@ class MyAiViewModel(application: Application) : AndroidViewModel(application) {
     private val _backendTestStatus = MutableStateFlow<String?>(null)
     val backendTestStatus: StateFlow<String?> = _backendTestStatus.asStateFlow()
 
+    private val _updateUiState = MutableStateFlow<UpdateUiState>(UpdateUiState.Idle)
+    val updateUiState: StateFlow<UpdateUiState> = _updateUiState.asStateFlow()
+
+    private val _releaseHistory = MutableStateFlow<List<AppReleaseInfo>>(emptyList())
+    val releaseHistory: StateFlow<List<AppReleaseInfo>> = _releaseHistory.asStateFlow()
+
+    private val _isLoadingReleaseHistory = MutableStateFlow(false)
+    val isLoadingReleaseHistory: StateFlow<Boolean> = _isLoadingReleaseHistory.asStateFlow()
+
+    val installedVersion: InstalledAppVersion = updateManager.getInstalledVersion()
+
     private var activeGenerationJob: Job? = null
+    private var activeDownloadJob: Job? = null
     private var lastUserPrompt: String = ""
     private var lastUserAttachment: MediaAttachment? = null
 
@@ -172,9 +194,15 @@ class MyAiViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 _activeConversationId.value = repository.createConversation(_selectedModelId.value)
             }
-            // Perform non-blocking live model discovery on startup if online
+            // Schedule or cancel periodic WorkManager update checks per user preference
+            updateManager.syncPeriodicChecks(prefs.autoUpdateEnabled && !prefs.offlineOnlyMode)
+
+            // Non-blocking startup checks when online
             if (!prefs.offlineOnlyMode && networkMonitor.checkCurrentlyOnline()) {
                 refreshModels(silent = true)
+                if (prefs.autoUpdateEnabled) {
+                    checkForUpdates(userInitiated = false)
+                }
             }
         }
     }
@@ -505,6 +533,7 @@ class MyAiViewModel(application: Application) : AndroidViewModel(application) {
     fun setOfflineOnlyMode(enabled: Boolean) {
         viewModelScope.launch {
             repository.setOfflineOnlyMode(enabled)
+            updateManager.syncPeriodicChecks(!enabled && preferences.value.autoUpdateEnabled)
             if (enabled) {
                 _selectedModelId.value = OFFLINE_ONNX_MODEL_ID
                 _snackbarMessage.value = "Offline-Only Mode enabled — using My AI Offline"
@@ -513,6 +542,168 @@ class MyAiViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
     }
+
+    fun checkForUpdates(userInitiated: Boolean) {
+        if (_updateUiState.value is UpdateUiState.Checking ||
+            _updateUiState.value is UpdateUiState.Downloading ||
+            _updateUiState.value is UpdateUiState.Verifying
+        ) {
+            return
+        }
+        viewModelScope.launch {
+            if (userInitiated) {
+                _updateUiState.value = UpdateUiState.Checking
+            }
+            val resultState = updateManager.checkForUpdates(
+                userInitiated = userInitiated,
+                isOnline = isOnline.value
+            )
+            _updateUiState.value = resultState
+            if (userInitiated && resultState is UpdateUiState.UpToDate) {
+                _snackbarMessage.value = "My AI v${resultState.installed.versionName} is up to date"
+            }
+        }
+    }
+
+    fun loadReleaseHistory() {
+        if (_isLoadingReleaseHistory.value) return
+        viewModelScope.launch {
+            _isLoadingReleaseHistory.value = true
+            val res = updateManager.fetchReleaseHistory()
+            res.onSuccess { releases ->
+                _releaseHistory.value = releases
+                if (releases.isEmpty()) {
+                    _snackbarMessage.value = "No published releases found in this GitHub repository."
+                }
+            }.onFailure { err ->
+                _snackbarMessage.value = err.localizedMessage ?: "Failed to load GitHub release history."
+            }
+            _isLoadingReleaseHistory.value = false
+        }
+    }
+
+    fun startUpdateDownload(release: AppReleaseInfo) {
+        if (activeDownloadJob?.isActive == true) return
+        activeDownloadJob = viewModelScope.launch {
+            _updateUiState.value = UpdateUiState.Downloading(
+                release = release,
+                bytesDownloaded = 0L,
+                totalBytes = release.apkSizeBytes,
+                progress = 0f
+            )
+            val resultState = updateManager.downloadAndVerifyUpdate(
+                release = release,
+                onProgress = { downloaded, total, fraction ->
+                    _updateUiState.value = UpdateUiState.Downloading(
+                        release = release,
+                        bytesDownloaded = downloaded,
+                        totalBytes = total,
+                        progress = fraction
+                    )
+                },
+                onVerifying = {
+                    _updateUiState.value = UpdateUiState.Verifying(release)
+                }
+            )
+            _updateUiState.value = resultState
+        }
+    }
+
+    fun cancelUpdateDownload() {
+        activeDownloadJob?.cancel()
+        activeDownloadJob = null
+        val current = _updateUiState.value
+        if (current is UpdateUiState.Downloading) {
+            _updateUiState.value = UpdateUiState.UpdateAvailable(
+                release = current.release,
+                installed = installedVersion,
+                showPromptDialog = false
+            )
+            _snackbarMessage.value = "Update download cancelled"
+        }
+    }
+
+    fun remindMeLater(release: AppReleaseInfo) {
+        viewModelScope.launch {
+            updateManager.remindMeLater(release.tagName)
+            _updateUiState.value = UpdateUiState.UpdateAvailable(
+                release = release,
+                installed = installedVersion,
+                showPromptDialog = false
+            )
+            _snackbarMessage.value = "We'll remind you about ${release.tagName} tomorrow"
+        }
+    }
+
+    fun reopenUpdateDialog() {
+        val current = _updateUiState.value
+        if (current is UpdateUiState.UpdateAvailable) {
+            _updateUiState.value = current.copy(showPromptDialog = true)
+        } else {
+            checkForUpdates(userInitiated = true)
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        when (val current = _updateUiState.value) {
+            is UpdateUiState.UpdateAvailable -> {
+                _updateUiState.value = current.copy(showPromptDialog = false)
+            }
+            is UpdateUiState.ReadyToInstall -> {
+                _updateUiState.value = UpdateUiState.UpdateAvailable(
+                    release = current.release,
+                    installed = installedVersion,
+                    showPromptDialog = false
+                )
+            }
+            is UpdateUiState.Error -> {
+                val rel = current.release
+                _updateUiState.value = if (rel != null) {
+                    UpdateUiState.UpdateAvailable(
+                        release = rel,
+                        installed = installedVersion,
+                        showPromptDialog = false
+                    )
+                } else {
+                    UpdateUiState.Idle
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    fun setAutoUpdateEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setAutoUpdateEnabled(enabled)
+            updateManager.syncPeriodicChecks(enabled && !preferences.value.offlineOnlyMode)
+            _snackbarMessage.value = if (enabled) {
+                "Automatic GitHub update checks enabled"
+            } else {
+                "Automatic update checks disabled"
+            }
+        }
+    }
+
+    fun saveUpdateRepoConfig(repoSlug: String, trustedCertSha256: String) {
+        val trimmedRepo = repoSlug.trim()
+        if (trimmedRepo.isNotEmpty() && !GitHubReleasesClient.isValidRepoSlug(trimmedRepo)) {
+            _snackbarMessage.value = "Enter a valid GitHub repo slug like username/my-ai-android"
+            return
+        }
+        viewModelScope.launch {
+            preferencesRepository.setUpdateRepositoryConfig(trimmedRepo, trustedCertSha256)
+            preferencesRepository.clearRemindLater()
+            _snackbarMessage.value = "GitHub Releases update source saved"
+        }
+    }
+
+    fun canRequestPackageInstalls(): Boolean = updateManager.canRequestPackageInstalls()
+
+    fun buildUnknownSourcesSettingsIntent() = updateManager.buildUnknownSourcesSettingsIntent()
+
+    fun buildInstallIntent(apkFilePath: String) = updateManager.buildInstallIntent(apkFilePath)
+
+    fun buildBrowserReleaseIntent(releaseUrl: String) = updateManager.buildBrowserReleaseIntent(releaseUrl)
 
     fun saveBackendConfig(url: String, headerName: String, clientAlias: String) {
         viewModelScope.launch {
@@ -608,6 +799,7 @@ class MyAiViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         super.onCleared()
+        activeDownloadJob?.cancel()
         networkMonitor.unregister()
         onnxEngine.closeSession()
     }

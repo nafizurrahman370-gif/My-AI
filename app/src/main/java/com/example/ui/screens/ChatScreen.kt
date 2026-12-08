@@ -83,8 +83,10 @@ import com.example.ui.components.ChatEmptyState
 import com.example.ui.components.ChatMessageBubble
 import com.example.ui.components.ModelSelectorSheet
 import com.example.ui.components.ThinkingLoadingBubble
+import com.example.ui.components.UpdateAvailableBanner
 import com.example.ui.theme.StatusOfflineAmber
 import com.example.ui.theme.StatusOnlineGreen
+import com.example.update.AppReleaseInfo
 import kotlinx.coroutines.launch
 
 @Composable
@@ -102,6 +104,8 @@ fun ChatScreen(
     isRefreshingModels: Boolean,
     syncSource: String,
     themePreference: ThemePreference,
+    availableUpdateRelease: AppReleaseInfo?,
+    onReviewUpdate: () -> Unit,
     onSelectModel: (String) -> Unit,
     onSetDefaultModel: (String) -> Unit,
     onRefreshModels: () -> Unit,
@@ -265,6 +269,16 @@ fun ChatScreen(
                 onToggleTheme = onToggleTheme,
                 onNewChat = onNewConversation
             )
+
+            // Non-intrusive update banner when a newer verified GitHub Release is available
+            AnimatedVisibility(visible = availableUpdateRelease != null) {
+                availableUpdateRelease?.let { rel ->
+                    UpdateAvailableBanner(
+                        release = rel,
+                        onReviewUpdate = onReviewUpdate
+                    )
+                }
+            }
 
             // Offline status bar when network is lost and user is on a cloud model
             AnimatedVisibility(visible = (!isOnline || offlineOnlyMode) && !activeModel.isOffline) {
